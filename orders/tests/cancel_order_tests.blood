@@ -25,6 +25,37 @@ test "a shipped order cannot be cancelled" {
     assert refused
 }
 
+test "a missing order cannot be cancelled" {
+    let order = orders.aggregate.replay([])
+
+    let refused = try {
+        orders.command_handlers.decide_cancel_order(order, 1_700_000_000_000_000_000)?
+        false
+    } catch {
+        orders.command_handlers.DomainError.OrderNotFound => true
+        _ => ?
+    }
+
+    assert refused
+}
+
+test "a cancelled order cannot be cancelled again" {
+    let order = orders.aggregate.replay([
+        orders.events.OrderEvent.Placed { order_id: "order-1" },
+        orders.events.OrderEvent.Cancelled { cancelled_at: 1_700_000_000_000_000_000 },
+    ])
+
+    let refused = try {
+        orders.command_handlers.decide_cancel_order(order, 1_700_000_000_000_000_001)?
+        false
+    } catch {
+        orders.command_handlers.DomainError.OrderAlreadyCancelled => true
+        _ => ?
+    }
+
+    assert refused
+}
+
 test "cancelling a pending order records the cancellation timestamp" {
     provide { orders.store.EventStore.Memory, std.sys.Clock.Test } {
         let cancel_time: u64 = 1_700_000_000_000_000_000u64
