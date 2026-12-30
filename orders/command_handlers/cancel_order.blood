@@ -1,0 +1,19 @@
+namespace orders.command_handlers
+
+@derive(Copy, Eq, Show)
+pub enum DomainError {
+    OrderNotFound,
+    OrderAlreadyShipped,
+    OrderAlreadyCancelled,
+}
+
+pub fn decide_cancel_order(order: orders.aggregate.Order, now: i64) -> Vec<orders.events.OrderEvent>
+    fails { DomainError }
+{
+    match order.status {
+        .Unknown => { fail .OrderNotFound }
+        .Shipped => { fail .OrderAlreadyShipped }
+        .Cancelled => { fail .OrderAlreadyCancelled }
+        .Pending => { [orders.events.OrderEvent.Cancelled { cancelled_at: now }] }
+    }
+}
