@@ -1,6 +1,9 @@
 namespace orders.projections
 
-priv fn apply_event(mut summary: orders.read_models.OrderSummary, event: orders.events.OrderEvent) -> () {
+priv fn apply_event(
+    mut summary: orders.read_models.OrderSummary,
+    event: orders.events.OrderEvent
+) -> () {
     summary.event_count = summary.event_count + 1u64
     match event {
         .Placed { .. } => {
