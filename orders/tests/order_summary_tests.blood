@@ -1,0 +1,19 @@
+namespace orders.tests
+
+test "projecting order events one at a time matches a full rebuild" {
+    let rows: Map<str, orders.read_models.OrderSummary> = Map.new()
+    let events: Vec<orders.events.OrderEvent> = [
+        orders.events.OrderEvent.Placed { order_id: "order-1" },
+        orders.events.OrderEvent.Paid,
+        orders.events.OrderEvent.Cancelled { cancelled_at: 1_700_000_000_000_000_000 },
+    ]
+    for event in events {
+        orders.projections.update_order_summary(mut rows, "order-1", event)
+    }
+
+    let summary = rows.get_cloned("order-1") ?? orders.read_models.OrderSummary.empty()
+    assert summary.status == .Cancelled
+    assert summary.paid
+    assert summary.event_count == 3u64
+    assert summary == orders.projections.rebuild(events)
+}

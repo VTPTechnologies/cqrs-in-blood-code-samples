@@ -1,0 +1,40 @@
+namespace orders.projections
+
+priv fn apply_event(mut summary: orders.read_models.OrderSummary, event: orders.events.OrderEvent) -> () {
+    summary.event_count = summary.event_count + 1u64
+    match event {
+        .Placed { .. } => {
+            summary.status = .Pending
+            summary.cancelled_at = .None
+        }
+        .Paid => {
+            summary.paid = true
+        }
+        .Shipped => {
+            summary.status = .Shipped
+            summary.cancelled_at = .None
+        }
+        .Cancelled { cancelled_at } => {
+            summary.status = .Cancelled
+            summary.cancelled_at = .Some(cancelled_at)
+        }
+    }
+}
+
+pub fn rebuild(events: [orders.events.OrderEvent]) -> orders.read_models.OrderSummary {
+    let summary = orders.read_models.OrderSummary.empty()
+    for event in events {
+        apply_event(mut summary, event)
+    }
+    summary
+}
+
+pub fn update_order_summary(
+    mut rows: Map<str, orders.read_models.OrderSummary>,
+    order_id: str,
+    event: orders.events.OrderEvent
+) -> () {
+    let summary = rows.get_cloned(order_id) ?? orders.read_models.OrderSummary.empty()
+    apply_event(mut summary, event)
+    rows.insert(order_id.clone(), summary)
+}

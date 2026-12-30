@@ -1,0 +1,18 @@
+namespace orders.read_models
+
+@derive(Copy, Eq, Show)
+pub struct OrderSummary {
+    pub status: orders.aggregate.OrderStatus,
+    pub paid: bool,
+    pub event_count: u64,
+    pub cancelled_at: Option<i64>,
+}
+
+pub fn OrderSummary.empty() -> OrderSummary {
+    OrderSummary {
+        status: .Unknown,
+        paid: false,
+        event_count: 0u64,
+        cancelled_at: .None,
+    }
+}
