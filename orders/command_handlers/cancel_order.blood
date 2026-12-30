@@ -17,3 +17,14 @@ pub fn decide_cancel_order(order: orders.aggregate.Order, now: i64) -> Vec<order
         .Pending => { [orders.events.OrderEvent.Cancelled { cancelled_at: now }] }
     }
 }
+
+pub fn cancel_order(command: orders.commands.CancelOrder) -> ()
+    needs { orders.store.EventStore, std.sys.Clock }
+    fails { DomainError, orders.store.ConcurrencyError, orders.store.StoreError }
+{
+    let stream = orders.store.EventStore.load(command.order_id)?
+    let order = orders.aggregate.replay(stream.events)
+    let now = std.sys.Clock.wall().ns
+    let events = decide_cancel_order(order, now)?
+    orders.store.EventStore.append(command.order_id, stream.version, events)?
+}

@@ -24,3 +24,41 @@ test "a shipped order cannot be cancelled" {
 
     assert refused
 }
+
+test "cancelling a pending order records the cancellation timestamp" {
+    provide { orders.store.EventStore.Memory, std.sys.Clock.Test } {
+        let cancel_time: u64 = 1_700_000_000_000_000_000u64
+        std.sys.Clock.Test.advance(std.time.nanos(cancel_time))
+
+        orders.store.EventStore.append("order-1", 0u64, [orders.events.OrderEvent.Placed { order_id: "order-1" }])?
+        orders.command_handlers.cancel_order(orders.commands.CancelOrder { order_id: "order-1" })?
+
+        let stream = orders.store.EventStore.load("order-1")?
+        assert stream.version == 2u64
+        assert orders.aggregate.replay(stream.events).status == .Cancelled
+        assert stream.events[1] == orders.events.OrderEvent.Cancelled { cancelled_at: cancel_time.to_i64() }
+    }
+}
+
+test "cancelling a shipped order fails without appending" {
+    provide { orders.store.EventStore.Memory, std.sys.Clock.Test } {
+        orders.store.EventStore.append("order-2", 0u64, [
+            orders.events.OrderEvent.Placed { order_id: "order-2" },
+            orders.events.OrderEvent.Shipped,
+        ])?
+
+        let outcome = try {
+            orders.command_handlers.cancel_order(orders.commands.CancelOrder { order_id: "order-2" })?
+            false
+        } catch {
+            orders.command_handlers.DomainError.OrderAlreadyShipped => true
+            _ => ?
+        }
+
+        assert outcome
+        let stream = orders.store.EventStore.load("order-2")?
+        assert stream.version == 2u64
+        assert stream.events[0] == orders.events.OrderEvent.Placed { order_id: "order-2" }
+        assert stream.events[1] == orders.events.OrderEvent.Shipped
+    }
+}
