@@ -1,0 +1,9 @@
+namespace orders.events
+
+@derive(Eq, Show)
+pub enum OrderEvent {
+    Placed { order_id: str },
+    Paid,
+    Shipped,
+    Cancelled { cancelled_at: i64 },
+}
