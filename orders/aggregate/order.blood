@@ -1,0 +1,26 @@
+namespace orders.aggregate
+
+@derive(Copy, Eq, Show)
+pub enum OrderStatus { Unknown, Pending, Shipped, Cancelled }
+
+@derive(Copy)
+pub struct Order {
+    pub status: OrderStatus,
+}
+
+pub fn Order.apply(mut order: Order, event: orders.events.OrderEvent) -> () {
+    match event {
+        .Placed { .. } => { order.status = .Pending }
+        .Paid => {}
+        .Shipped => { order.status = .Shipped }
+        .Cancelled { .. } => { order.status = .Cancelled }
+    }
+}
+
+pub fn replay(events: [orders.events.OrderEvent]) -> Order {
+    let order = Order { status: .Unknown }
+    for event in events {
+        order.apply(event)
+    }
+    order
+}
