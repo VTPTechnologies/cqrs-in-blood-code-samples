@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order Cancellation Diagram</title>
+<link rel="stylesheet" href="diagram.css">
+<script src="diagram.js" defer></script>
+</head>
+<body>
+<div class="brand">
+  <svg class="vtp-logo" viewBox="0 0 100 96" aria-hidden="true">
+    <rect width="100" height="78" rx="7" fill="currentColor"/>
+    <path class="vtp-cut" d="M24 28 L38 41 L24 54" fill="none" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <line class="vtp-cut" x1="47" y1="55" x2="76" y2="55" stroke-width="8" stroke-linecap="round"/>
+    <line x1="6" y1="91" x2="94" y2="91" stroke="currentColor" stroke-width="8" stroke-linecap="round"/>
+  </svg>
+  <span class="company">VTP Tech Inc.</span>
+  <span class="series">CQRS in <svg class="series-logo" role="img" aria-label="Blood" xmlns="http://www.w3.org/2000/svg" viewBox="-12 -12 1307 371" fill="#dc1f3a"><title>Blood</title><filter id="ink-series" x="-6%" y="-6%" width="112%" height="112%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.00346 0.00449" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="13.74294" xChannelSelector="R" yChannelSelector="G"/></filter><g filter="url(#ink-series)"><path transform="translate(-272.80 -229.24) scale(0.7706)" d="M494.75 307.36a20 20 0 0 1 34.5 0L648.24 510a158 158 0 1 1-272.48 0Z"/><path d="M312.9 347.2V0H412.4Q452.4 0 470.6 18.4Q488.9 36.9 488.9 79.3V94.5Q488.9 119 479.6 134.1Q470.3 149.3 451.4 154.1Q476.2 160 484.6 181.8Q493.1 203.6 493.1 234.9Q493.1 268.7 486.4 293.9Q479.7 319.2 462.2 333.2Q444.7 347.2 412.4 347.2ZM384.6 130.8H399.6Q409.9 130.8 412.8 123.3Q415.7 115.8 415.7 105.3V70.4Q415.7 53.7 400.1 53.7H384.6ZM391.9 286Q420.5 286 420.5 260.4V217Q420.5 202.2 415.8 193.6Q411.1 185 398.2 185H384.6V285.6Q389.2 286 391.9 286ZM517.2 347.2V0H590.6V288H666.1V347.2ZM774.5 350.3Q730.5 350.3 707.3 325.2Q684 300 684 252.5V87.6Q684 43 707.1 19.9Q730.1 -3.2 774.5 -3.2Q819 -3.2 842 19.9Q865 43 865 87.6V252.5Q865 300 841.8 325.2Q818.5 350.3 774.5 350.3ZM775.2 286.4Q791.8 286.4 791.8 255.9V86.4Q791.8 60.8 775.6 60.8Q757.2 60.8 757.2 87V256.3Q757.2 272.4 761.4 279.4Q765.6 286.4 775.2 286.4ZM982.2 350.3Q938.2 350.3 915 325.2Q891.7 300 891.7 252.5V87.6Q891.7 43 914.8 19.9Q937.8 -3.2 982.2 -3.2Q1026.6 -3.2 1049.7 19.9Q1072.7 43 1072.7 87.6V252.5Q1072.7 300 1049.5 325.2Q1026.2 350.3 982.2 350.3ZM982.8 286.4Q999.5 286.4 999.5 255.9V86.4Q999.5 60.8 983.3 60.8Q964.9 60.8 964.9 87V256.3Q964.9 272.4 969.1 279.4Q973.2 286.4 982.8 286.4ZM1102.3 347.2V0H1203.2Q1242.8 0 1262.9 20.8Q1282.9 41.6 1282.9 81.7V244.2Q1282.9 293.5 1264.6 320.4Q1246.4 347.2 1200.7 347.2ZM1176.1 285.8H1188.8Q1209.1 285.8 1209.1 267.3V88.2Q1209.1 70.8 1204.2 65.8Q1199.3 60.8 1184.3 60.8H1176.1Z"/></g></svg> Series</span>
+</div>
+
+<header class="top">
+  <h1>Order Cancellation Diagram</h1>
+  <div class="views" role="group" aria-label="View">
+    <button type="button" id="view-command" class="view selected" aria-pressed="true">Command View</button>
+    <button type="button" id="view-read" class="view" aria-pressed="false">Read Model View</button>
+  </div>
+</header>
+
+<section class="controls" aria-label="Controls">
+  <fieldset>
+    <legend>Choose An Order</legend>
+    <button type="button" id="pick-pending" class="pick selected" aria-pressed="true">Pending Order</button>
+    <button type="button" id="pick-paid" class="pick" aria-pressed="false">Paid Order</button>
+    <button type="button" id="pick-shipped" class="pick" aria-pressed="false">Shipped Order</button>
+  </fieldset>
+  <div class="actions">
+    <button type="button" id="play">Pause</button>
+    <button type="button" id="next">Next Step</button>
+    <button type="button" id="prev">Previous Step</button>
+    <button type="button" id="reset">Reset</button>
+  </div>
+</section>
+
+<p class="narration" id="narration">The cancel order command for the pending order goes to the command handler.</p>
+<p class="explain" id="explain">A pending order can be cancelled.</p>
+<p class="stepcount" id="stepcount">Step 1 Of 1</p>
+
+<main class="stage" id="stage">
+  <svg class="arrows" id="arrows" aria-hidden="true"></svg>
+
+  <section class="view-panel" id="command-view">
+    <article class="box command-blue" id="box-command">
+      <h2>Command</h2>
+      <p class="role">Sends the Command</p>
+      <p class="detail" id="detail-command">CancelOrder</p>
+    </article>
+
+    <article class="handler command-blue" id="box-handler">
+      <h2>Command Handler</h2>
+      <p class="role">cancel_order</p>
+      <div class="nested">
+        <article class="inner" id="box-arriving">
+          <h3>Command Arriving</h3>
+          <p class="detail" id="detail-arriving">Waiting</p>
+        </article>
+        <article class="inner" id="box-replay">
+          <h3>replay</h3>
+          <p class="detail" id="detail-replay">Rebuilds the aggregate</p>
+        </article>
+        <article class="inner" id="box-decision">
+          <h3>Decision Gate</h3>
+          <p class="detail" id="detail-decision">Allowed or refused</p>
+        </article>
+        <article class="inner" id="box-result">
+          <h3>Result</h3>
+          <p class="detail" id="detail-result">Nothing yet</p>
+        </article>
+      </div>
+    </article>
+
+    <article class="box event-orange" id="box-store">
+      <h2>Event Store</h2>
+      <p class="role">Streams and versions</p>
+      <div class="detail" id="detail-store"></div>
+    </article>
+  </section>
+
+  <section class="view-panel hidden" id="read-view">
+    <article class="box event-orange" id="box-read-store">
+      <h2>Event Store</h2>
+      <p class="role">Streams and versions</p>
+      <div class="detail" id="detail-read-store"></div>
+    </article>
+
+    <article class="handler view-green" id="box-projector">
+      <h2>Projector</h2>
+      <p class="role">Builds each order summary</p>
+      <div class="nested three">
+        <article class="inner" id="box-arrive">
+          <h3>Event Arrives</h3>
+          <p class="detail" id="detail-arrive">Waiting</p>
+        </article>
+        <article class="inner" id="box-updated">
+          <h3>Summary Updated</h3>
+          <p class="detail" id="detail-updated">Waiting</p>
+        </article>
+        <article class="inner" id="box-saved">
+          <h3>Row Saved</h3>
+          <p class="detail" id="detail-saved">Waiting</p>
+        </article>
+      </div>
+    </article>
+
+    <article class="box view-green" id="box-read-model">
+      <h2>Read Model Store</h2>
+      <p class="role">The customer's orders</p>
+      <div class="detail" id="detail-read-model"></div>
+    </article>
+  </section>
+</main>
+
+<section class="code-panel" aria-label="Blood Code">
+  <h2 id="code-title"><span id="code-fn"></span></h2>
+  <pre id="code"><code></code></pre>
+</section>
+</body>
+</html>
