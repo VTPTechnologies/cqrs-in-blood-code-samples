@@ -8,6 +8,10 @@
 
 This is a small code example of cancelling an order with CQRS and event sourcing in [Blood](https://blood-lang.org). It comes with an interactive web diagram that steps through the code as it runs.
 
+**[Try the Live Diagram](https://vtptechnologies.github.io/cqrs-in-blood-code-samples/diagram/web/)**
+
+[![The diagram stepping through a pending order being cancelled](diagram/cancel-order-loop.gif)](https://vtptechnologies.github.io/cqrs-in-blood-code-samples/diagram/web/)
+
 The diagram has two views:
 
 - **Command View** follows a `CancelOrder` command to its handler. The handler replays the order's past events to rebuild its current state, decides whether the order can be cancelled, and appends the new event to the event store.
