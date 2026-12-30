@@ -1,0 +1,23 @@
+namespace orders.store
+
+@derive(Copy, Eq, Show)
+pub struct ConcurrencyError {
+    pub expected: u64,
+    pub actual: u64,
+}
+
+@derive(Copy, Eq, Show)
+pub struct StoreError {
+    pub code: u64,
+}
+
+pub struct Stream {
+    pub events: Vec<orders.events.OrderEvent>,
+    pub version: u64,
+}
+
+pub service EventStore {
+    fn load(stream_id: str) -> Stream fails { StoreError }
+    fn append(stream_id: str, expected_version: u64, events: Vec<orders.events.OrderEvent>) -> ()
+        fails { ConcurrencyError, StoreError }
+}

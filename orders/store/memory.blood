@@ -1,0 +1,29 @@
+namespace orders.store
+
+pub layer EventStore.Memory: EventStore {
+    let streams: std.sync.Shared<std.sync.Mutex<Map<str, Vec<orders.events.OrderEvent>>>> =
+        std.sync.Shared.new_mutex<Map<str, Vec<orders.events.OrderEvent>>>(Map.new())
+
+    fn load(stream_id: str) -> Stream fails { StoreError } {
+        std.sync.Shared.with_mutex(streams, { mut all =>
+            let events: Vec<orders.events.OrderEvent> = all.get_cloned(stream_id) ?? []
+            let version = events.len()
+            Stream { events: move events, version }
+        })
+    }
+
+    fn append(stream_id: str, expected_version: u64, events: Vec<orders.events.OrderEvent>) -> ()
+        fails { ConcurrencyError, StoreError }
+    {
+        std.sync.Shared.with_mutex(streams, { mut all =>
+            let current: Vec<orders.events.OrderEvent> = all.get_cloned(stream_id) ?? []
+            if current.len() != expected_version {
+                fail ConcurrencyError { expected: expected_version, actual: current.len() }
+            }
+            for event in events {
+                current.push(event.clone())
+            }
+            all.insert(stream_id.clone(), move current)
+        })
+    }
+}
