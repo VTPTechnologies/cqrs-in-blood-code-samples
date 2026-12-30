@@ -1,0 +1,106 @@
+namespace diagram
+
+priv fn outcome_of(order_id: str) -> str needs { orders.store.EventStore, std.sys.Clock } {
+    let command = orders.commands.CancelOrder { order_id: order_id.clone() }
+    try {
+        orders.command_handlers.cancel_order(command)?
+        "Cancelled"
+    } catch {
+        orders.command_handlers.DomainError.OrderNotFound => "OrderNotFound"
+        orders.command_handlers.DomainError.OrderAlreadyShipped => "OrderAlreadyShipped"
+        orders.command_handlers.DomainError.OrderAlreadyCancelled => "OrderAlreadyCancelled"
+        orders.store.ConcurrencyError { expected, actual } => "ConcurrencyError"
+        orders.store.StoreError { code } => "StoreError"
+    }
+}
+
+priv fn write_output(text: str, mut output: [u8]) -> i32 {
+    let bytes = std.bytes.of_str(text)
+    let i: u64 = 0
+    for byte in bytes {
+        if i >= output.len() { return -1 }
+        output[i] = byte
+        i += 1
+    }
+    i.to_i32()
+}
+
+priv fn name_of(input: [u8]) -> str {
+    std.text.from_utf8_lossy(input)
+}
+
+@export("diagram_new")
+pub fn diagram_new() -> u64 {
+    let session = Session {
+        streams: Map.new(),
+        pending_done: false,
+        paid_done: false,
+        shipped_done: false,
+        pending_trace: "",
+        paid_trace: "",
+        shipped_trace: "",
+    }
+    let handle = std.hot.box_new<Session>(move session)
+    let seeded = provide { orders.store.EventStore.Persistent(handle) } {
+        try {
+            seed_session()?
+            true
+        } catch {
+            orders.store.ConcurrencyError { .. } => false
+            orders.store.StoreError { .. } => false
+        }
+    }
+    assert seeded
+    handle
+}
+
+@export("diagram_cancel")
+pub fn diagram_cancel(handle: u64, input: [u8], mut output: [u8]) -> i32 {
+    let order_id = name_of(input)
+    let session = std.hot.box_take<Session>(handle)
+    let ran = already_ran(session, order_id)
+    let previous = saved_trace(session, order_id)
+    std.hot.box_put<Session>(handle, move session)
+    if ran {
+        return write_output(previous, mut output)
+    }
+    let trace_handle = std.hot.box_new<Trace>(empty_trace())
+    let outcome = provide { orders.store.EventStore.Persistent(handle), orders.store.EventStore.Trace(trace_handle), std.sys.Clock.Test } {
+        outcome_of(order_id)
+    }
+    let trace = std.hot.box_into_inner<Trace>(trace_handle)
+    let streams = provide { orders.store.EventStore.Persistent(handle) } {
+        try {
+            order_views()?
+        } catch {
+            orders.store.StoreError { .. } => Map.new()
+        }
+    }
+    let text = std.json.encode(cancel_view(order_id, outcome, trace, streams))
+    remember_trace(handle, order_id, text)
+    write_output(text, mut output)
+}
+
+@export("diagram_project")
+pub fn diagram_project(handle: u64, input: [u8], mut output: [u8]) -> i32 {
+    let order_id = name_of(input)
+    let loaded = provide { orders.store.EventStore.Persistent(handle) } {
+        try {
+            std.json.encode(project_view(order_id)?)
+        } catch {
+            orders.store.StoreError { .. } => empty_json()
+        }
+    }
+    write_output(loaded, mut output)
+}
+
+@export("diagram_reset")
+pub fn diagram_reset(handle: u64, mut output: [u8]) -> i32 {
+    std.hot.box_drop<Session>(handle)
+    let fresh = diagram_new()
+    try {
+        write_output(std.json.encode(reset_view(fresh)?), mut output)
+    } catch {
+        orders.store.StoreError { .. } => -3
+    }
+}

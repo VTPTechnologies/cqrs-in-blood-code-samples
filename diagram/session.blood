@@ -1,0 +1,80 @@
+namespace diagram
+
+priv struct Session {
+    pub streams: Map<str, Vec<orders.events.OrderEvent>>,
+    pub pending_done: bool,
+    pub paid_done: bool,
+    pub shipped_done: bool,
+    pub pending_trace: str,
+    pub paid_trace: str,
+    pub shipped_trace: str,
+}
+
+pub layer orders.store.EventStore.Persistent(handle: u64): orders.store.EventStore {
+    fn load(stream_id: str) -> orders.store.Stream fails { orders.store.StoreError } {
+        let session = std.hot.box_take<Session>(handle)
+        let events: Vec<orders.events.OrderEvent> = session.streams.get_cloned(stream_id) ?? []
+        std.hot.box_put<Session>(handle, move session)
+        let version = events.len()
+        orders.store.Stream { events: move events, version }
+    }
+
+    fn append(stream_id: str, expected_version: u64, events: Vec<orders.events.OrderEvent>) -> ()
+        fails { orders.store.ConcurrencyError, orders.store.StoreError }
+    {
+        let session = std.hot.box_take<Session>(handle)
+        let current: Vec<orders.events.OrderEvent> = session.streams.get_cloned(stream_id) ?? []
+        if current.len() != expected_version {
+            let actual = current.len()
+            std.hot.box_put<Session>(handle, move session)
+            fail orders.store.ConcurrencyError { expected: expected_version, actual: actual }
+        }
+        for event in events {
+            current.push(event.clone())
+        }
+        session.streams.insert(stream_id.clone(), move current)
+        std.hot.box_put<Session>(handle, move session)
+    }
+}
+
+priv fn seed_session() -> () needs { orders.store.EventStore } fails { orders.store.ConcurrencyError, orders.store.StoreError } {
+    let pending: Vec<orders.events.OrderEvent> = [orders.events.OrderEvent.Placed { order_id: "pending" }]
+    orders.store.EventStore.append("pending", 0, pending)?
+    let paid: Vec<orders.events.OrderEvent> = [
+        orders.events.OrderEvent.Placed { order_id: "paid" },
+        orders.events.OrderEvent.Paid,
+    ]
+    orders.store.EventStore.append("paid", 0, paid)?
+    let shipped: Vec<orders.events.OrderEvent> = [
+        orders.events.OrderEvent.Placed { order_id: "shipped" },
+        orders.events.OrderEvent.Shipped,
+    ]
+    orders.store.EventStore.append("shipped", 0, shipped)?
+}
+
+priv fn saved_trace(session: Session, order_id: str) -> str {
+    if order_id == "paid" { session.paid_trace.clone() }
+    else if order_id == "shipped" { session.shipped_trace.clone() }
+    else { session.pending_trace.clone() }
+}
+
+priv fn already_ran(session: Session, order_id: str) -> bool {
+    if order_id == "paid" { session.paid_done }
+    else if order_id == "shipped" { session.shipped_done }
+    else { session.pending_done }
+}
+
+priv fn remember_trace(handle: u64, order_id: str, trace: str) -> () {
+    let session = std.hot.box_take<Session>(handle)
+    if order_id == "paid" {
+        session.paid_done = true
+        session.paid_trace = trace.clone()
+    } else if order_id == "shipped" {
+        session.shipped_done = true
+        session.shipped_trace = trace.clone()
+    } else {
+        session.pending_done = true
+        session.pending_trace = trace.clone()
+    }
+    std.hot.box_put<Session>(handle, move session)
+}

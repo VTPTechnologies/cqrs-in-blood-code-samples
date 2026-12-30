@@ -1,0 +1,296 @@
+namespace diagram
+
+@derive(Copy, std.Json)
+priv enum StatusView { Unknown, Pending, Shipped, Cancelled }
+
+@derive(std.Json)
+@std.Json(tag: "type")
+priv enum EventView {
+    Placed { order_id: str },
+    Paid,
+    Shipped,
+    Cancelled { cancelled_at: i64 },
+}
+
+@derive(std.Json)
+priv struct ReplayStepView {
+    pub event: Option<EventView>,
+    pub status: StatusView,
+}
+
+@derive(Copy, std.Json)
+priv enum DecisionErrorView {
+    OrderNotFound,
+    OrderAlreadyShipped,
+    OrderAlreadyCancelled,
+}
+
+@derive(std.Json)
+priv struct DecisionView {
+    pub allowed: bool,
+    pub error: Option<DecisionErrorView>,
+    pub events: Vec<EventView>,
+}
+
+@derive(std.Json)
+priv struct StreamView {
+    pub version: u64,
+    pub events: Vec<EventView>,
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct SummaryView {
+    pub status: StatusView,
+    pub paid: bool,
+    pub event_count: u64,
+    pub cancelled_at: Option<i64>,
+}
+
+@derive(Copy, std.Json)
+@std.Json(rename_all: "lowercase")
+priv enum ProjectionPhase { Arrive, Updated, Saved }
+
+@derive(std.Json)
+priv struct ProjectionStepView {
+    pub phase: ProjectionPhase,
+    pub event: EventView,
+    pub summary: SummaryView,
+}
+
+@derive(std.Json)
+priv struct PerOrder<T> {
+    pub pending: T,
+    pub paid: T,
+    pub shipped: T,
+}
+
+@derive(std.Json)
+priv struct LoadView {
+    pub recorded: bool,
+    pub ok: bool,
+    pub error: Option<str>,
+    pub version: u64,
+    pub events: Vec<EventView>,
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct AppendView {
+    pub attempted: bool,
+    pub ok: bool,
+    pub error: Option<str>,
+    pub expected_version: u64,
+    pub events: Vec<EventView>,
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct CancelView {
+    pub order_id: str,
+    pub outcome: str,
+    pub load: LoadView,
+    pub replay: Vec<ReplayStepView>,
+    pub replay_status: StatusView,
+    pub decision: Option<DecisionView>,
+    pub append: AppendView,
+    pub orders: Map<str, StreamView>,
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct ProjectView {
+    pub order_id: str,
+    pub version: u64,
+    pub events: Vec<EventView>,
+    pub steps: Vec<ProjectionStepView>,
+    pub orders: Map<str, StreamView>,
+    pub summaries: PerOrder<SummaryView>,
+}
+
+@derive(std.Json)
+priv struct SnapshotView {
+    pub orders: Map<str, StreamView>,
+}
+
+@derive(std.Json)
+priv struct ResetView {
+    pub handle: str,
+    pub state: SnapshotView,
+}
+
+@derive(std.Json)
+priv struct EmptyView {}
+
+priv fn status_view(status: orders.aggregate.OrderStatus) -> StatusView {
+    match status {
+        .Unknown => .Unknown
+        .Pending => .Pending
+        .Shipped => .Shipped
+        .Cancelled => .Cancelled
+    }
+}
+
+priv fn event_view(event: orders.events.OrderEvent) -> EventView {
+    match event {
+        .Placed { order_id } => EventView.Placed { order_id: order_id.clone() }
+        .Paid => EventView.Paid
+        .Shipped => EventView.Shipped
+        .Cancelled { cancelled_at } => EventView.Cancelled { cancelled_at: cancelled_at }
+    }
+}
+
+priv fn event_views(events: [orders.events.OrderEvent]) -> Vec<EventView> {
+    let views: Vec<EventView> = []
+    for event in events {
+        views.push(event_view(event))
+    }
+    views
+}
+
+priv fn replay_step_views(events: [orders.events.OrderEvent]) -> Vec<ReplayStepView> {
+    let order = orders.aggregate.Order { status: .Unknown }
+    let steps: Vec<ReplayStepView> = [ReplayStepView { event: .None, status: .Unknown }]
+    for event in events {
+        order.apply(event)
+        steps.push(ReplayStepView { event: .Some(event_view(event)), status: status_view(order.status) })
+    }
+    steps
+}
+
+priv fn refused_decision(error: DecisionErrorView) -> DecisionView {
+    DecisionView { allowed: false, error: .Some(error), events: [] }
+}
+
+priv fn decision_view(order: orders.aggregate.Order, now: i64) -> DecisionView {
+    try {
+        let events = orders.command_handlers.decide_cancel_order(order, now)?
+        DecisionView { allowed: true, error: .None, events: event_views(events) }
+    } catch {
+        orders.command_handlers.DomainError.OrderNotFound => refused_decision(.OrderNotFound)
+        orders.command_handlers.DomainError.OrderAlreadyShipped => refused_decision(.OrderAlreadyShipped)
+        orders.command_handlers.DomainError.OrderAlreadyCancelled => refused_decision(.OrderAlreadyCancelled)
+    }
+}
+
+priv fn stream_view(stream_id: str) -> StreamView needs { orders.store.EventStore } fails { orders.store.StoreError } {
+    let stream = orders.store.EventStore.load(stream_id)?
+    StreamView { version: stream.version, events: event_views(stream.events) }
+}
+
+priv fn order_views() -> Map<str, StreamView> needs { orders.store.EventStore } fails { orders.store.StoreError } {
+    let streams: Map<str, StreamView> = Map.new()
+    for stream_id in ["pending", "paid", "shipped"] {
+        streams.insert(stream_id.clone(), stream_view(stream_id)?)
+    }
+    streams
+}
+
+priv fn optional_error(value: str) -> Option<str> {
+    if value == "" { .None } else { .Some(value.clone()) }
+}
+
+priv fn summary_view(summary: orders.read_models.OrderSummary) -> SummaryView {
+    SummaryView {
+        status: status_view(summary.status),
+        paid: summary.paid,
+        event_count: summary.event_count,
+        cancelled_at: summary.cancelled_at,
+    }
+}
+
+priv fn projection_step_view(phase: ProjectionPhase, event: orders.events.OrderEvent, summary: orders.read_models.OrderSummary) -> ProjectionStepView {
+    ProjectionStepView { phase: phase, event: event_view(event), summary: summary_view(summary) }
+}
+
+priv fn current_summary(rows: Map<str, orders.read_models.OrderSummary>, order_id: str) -> orders.read_models.OrderSummary {
+    rows.get_cloned(order_id) ?? orders.read_models.OrderSummary.empty()
+}
+
+priv fn projection_step_views(order_id: str, events: [orders.events.OrderEvent]) -> Vec<ProjectionStepView> {
+    let rows: Map<str, orders.read_models.OrderSummary> = Map.new()
+    let steps: Vec<ProjectionStepView> = []
+    for event in events {
+        steps.push(projection_step_view(.Arrive, event, current_summary(rows, order_id)))
+        orders.projections.update_order_summary(mut rows, order_id, event)
+        let updated = current_summary(rows, order_id)
+        steps.push(projection_step_view(.Updated, event, updated))
+        steps.push(projection_step_view(.Saved, event, updated))
+    }
+    steps
+}
+
+priv fn saved_summary_view(stream_id: str) -> SummaryView needs { orders.store.EventStore } fails { orders.store.StoreError } {
+    let stream = orders.store.EventStore.load(stream_id)?
+    summary_view(orders.projections.rebuild(stream.events))
+}
+
+priv fn summary_views() -> PerOrder<SummaryView> needs { orders.store.EventStore } fails { orders.store.StoreError } {
+    PerOrder {
+        pending: saved_summary_view("pending")?,
+        paid: saved_summary_view("paid")?,
+        shipped: saved_summary_view("shipped")?,
+    }
+}
+
+priv fn load_view(trace: Trace) -> LoadView {
+    LoadView {
+        recorded: trace.loaded,
+        ok: trace.load_ok,
+        error: optional_error(trace.load_error),
+        version: trace.loaded_version,
+        events: event_views(trace.loaded_events),
+    }
+}
+
+priv fn append_view(trace: Trace) -> AppendView {
+    AppendView {
+        attempted: trace.append_attempted,
+        ok: trace.append_ok,
+        error: optional_error(trace.append_error),
+        expected_version: trace.append_expected,
+        events: event_views(trace.append_events),
+    }
+}
+
+priv fn cancel_view(order_id: str, outcome: str, trace: Trace, streams: Map<str, StreamView>) -> CancelView {
+    let replayed = orders.aggregate.replay(trace.loaded_events)
+    let decision: Option<DecisionView> = if trace.load_ok { .Some(decision_view(replayed, 0)) } else { .None }
+    CancelView {
+        order_id: order_id.clone(),
+        outcome: outcome.clone(),
+        load: load_view(trace),
+        replay: replay_step_views(trace.loaded_events),
+        replay_status: status_view(replayed.status),
+        decision: decision,
+        append: append_view(trace),
+        orders: streams.clone(),
+    }
+}
+
+priv fn project_view(order_id: str) -> ProjectView needs { orders.store.EventStore } fails { orders.store.StoreError } {
+    let stream = orders.store.EventStore.load(order_id)?
+    ProjectView {
+        order_id: order_id.clone(),
+        version: stream.version,
+        events: event_views(stream.events),
+        steps: projection_step_views(order_id, stream.events),
+        orders: order_views()?,
+        summaries: summary_views()?,
+    }
+}
+
+priv fn snapshot_view(handle: u64) -> SnapshotView fails { orders.store.StoreError } {
+    let streams = provide { orders.store.EventStore.Persistent(handle) } {
+        order_views()?
+    }
+    SnapshotView { orders: move streams }
+}
+
+priv fn reset_view(handle: u64) -> ResetView fails { orders.store.StoreError } {
+    ResetView { handle: "$handle", state: snapshot_view(handle)? }
+}
+
+priv fn empty_json() -> str {
+    std.json.encode(EmptyView {})
+}

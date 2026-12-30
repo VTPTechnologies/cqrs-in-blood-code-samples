@@ -1,0 +1,7 @@
+Package {
+    name: "diagram"
+    version: "0.1.0"
+    caps: [.Clock]
+    deps: [Dep { name: "orders", caps: [.Clock] }]
+    ffi: Ffi { symbols: ["diagram_new", "diagram_cancel", "diagram_reset", "diagram_project"] }
+}

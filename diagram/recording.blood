@@ -1,0 +1,98 @@
+namespace diagram
+
+priv struct Trace {
+    pub loaded: bool,
+    pub load_ok: bool,
+    pub load_error: str,
+    pub loaded_events: Vec<orders.events.OrderEvent>,
+    pub loaded_version: u64,
+    pub append_attempted: bool,
+    pub append_ok: bool,
+    pub append_error: str,
+    pub append_expected: u64,
+    pub append_events: Vec<orders.events.OrderEvent>,
+}
+
+priv fn empty_trace() -> Trace {
+    Trace {
+        loaded: false,
+        load_ok: false,
+        load_error: "",
+        loaded_events: [],
+        loaded_version: 0,
+        append_attempted: false,
+        append_ok: false,
+        append_error: "",
+        append_expected: 0,
+        append_events: [],
+    }
+}
+
+priv fn record_load(trace: u64, stream: orders.store.Stream) -> () {
+    let recorded = std.hot.box_take<Trace>(trace)
+    recorded.loaded = true
+    recorded.load_ok = true
+    recorded.loaded_events = stream.events.clone()
+    recorded.loaded_version = stream.version
+    std.hot.box_put<Trace>(trace, move recorded)
+}
+
+priv fn record_load_error(trace: u64, message: str) -> () {
+    let recorded = std.hot.box_take<Trace>(trace)
+    recorded.loaded = true
+    recorded.load_ok = false
+    recorded.load_error = message.clone()
+    std.hot.box_put<Trace>(trace, move recorded)
+}
+
+priv fn record_append_ok(trace: u64, expected_version: u64, events: Vec<orders.events.OrderEvent>) -> () {
+    let recorded = std.hot.box_take<Trace>(trace)
+    recorded.append_attempted = true
+    recorded.append_ok = true
+    recorded.append_expected = expected_version
+    recorded.append_events = events.clone()
+    std.hot.box_put<Trace>(trace, move recorded)
+}
+
+priv fn record_append_error(trace: u64, expected_version: u64, events: Vec<orders.events.OrderEvent>, message: str) -> () {
+    let recorded = std.hot.box_take<Trace>(trace)
+    recorded.append_attempted = true
+    recorded.append_ok = false
+    recorded.append_expected = expected_version
+    recorded.append_events = events.clone()
+    recorded.append_error = message.clone()
+    std.hot.box_put<Trace>(trace, move recorded)
+}
+
+pub layer orders.store.EventStore.Trace(trace: u64): orders.store.EventStore needs { orders.store.EventStore } {
+    fn load(stream_id: str) -> orders.store.Stream fails { orders.store.StoreError } {
+        try {
+            let stream = orders.store.EventStore.load(stream_id)?
+            record_load(trace, stream)
+            stream
+        } catch {
+            orders.store.StoreError { code } => {
+                record_load_error(trace, "StoreError")
+                fail orders.store.StoreError { code }
+            }
+        }
+    }
+
+    fn append(stream_id: str, expected_version: u64, events: Vec<orders.events.OrderEvent>) -> ()
+        fails { orders.store.ConcurrencyError, orders.store.StoreError }
+    {
+        try {
+            orders.store.EventStore.append(stream_id, expected_version, events)?
+            record_append_ok(trace, expected_version, events)
+        } catch {
+            orders.store.ConcurrencyError { expected, actual } => {
+                record_append_error(trace, expected_version, events, "ConcurrencyError")
+                fail orders.store.ConcurrencyError { expected, actual }
+            }
+            orders.store.StoreError { code } => {
+                record_append_error(trace, expected_version, events, "StoreError")
+                fail orders.store.StoreError { code }
+            }
+        }
+    }
+}
