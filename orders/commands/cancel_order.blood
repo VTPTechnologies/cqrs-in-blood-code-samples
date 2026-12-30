@@ -1,0 +1,5 @@
+namespace orders.commands
+
+pub struct CancelOrder {
+    pub order_id: str,
+}
