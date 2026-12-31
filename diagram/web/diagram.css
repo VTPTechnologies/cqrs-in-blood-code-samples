@@ -36,6 +36,7 @@ body {
 .company { font-size: 18px; font-weight: 700; }
 .series { font-size: 14px; border-left: 2px solid var(--text); padding-left: 10px; }
 .series { display: flex; align-items: center; gap: 6px; }
+.source { margin-left: auto; padding: 4px 0; font-size: 14px; color: inherit; text-underline-offset: 3px; }
 h1 { font-size: 24px; margin: 0; color: var(--title); }
 h2 { font-size: 16px; margin: 0 0 2px; }
 h3 { font-size: 14px; margin: 0 0 4px; }
